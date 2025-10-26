@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ru">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+		<title>Простой Чат</title>
+		<style>
+			body {
+				font-family: Arial, sans-serif;
+				max-width: 800px;
+				margin: 0 auto;
+				padding: 20px;
+				background-color: #f5f5f5;
+			}
+
+			.chat-container {
+				background-color: white;
+				border-radius: 10px;
+				box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+				overflow: hidden;
+			}
+
+			.chat-header {
+				background-color: #4caf50;
+				color: white;
+				padding: 15px;
+				text-align: center;
+				font-size: 18px;
+				font-weight: bold;
+			}
+
+			.status {
+				padding: 10px 15px;
+				background-color: #f0f0f0;
+				border-bottom: 1px solid #ddd;
+				font-size: 14px;
+			}
+
+			.status.connected {
+				background-color: #d4edda;
+				color: #155724;
+			}
+
+			.status.disconnected {
+				background-color: #f8d7da;
+				color: #721c24;
+			}
+
+			#messages {
+				height: 400px;
+				overflow-y: auto;
+				padding: 15px;
+				background-color: #fafafa;
+			}
+
+			.message {
+				margin-bottom: 10px;
+				padding: 8px 12px;
+				border-radius: 15px;
+				max-width: 70%;
+				word-wrap: break-word;
+			}
+
+			.message.own {
+				background-color: #4caf50;
+				color: white;
+				margin-left: auto;
+				text-align: right;
+			}
+
+			.message.other {
+				background-color: #e0e0e0;
+				color: #333;
+			}
+
+			.message-time {
+				font-size: 11px;
+				opacity: 0.7;
+				margin-top: 2px;
+			}
+
+			.input-container {
+				padding: 15px;
+				background-color: white;
+				border-top: 1px solid #ddd;
+				display: flex;
+				gap: 10px;
+			}
+
+			#messageInput {
+				flex: 1;
+				padding: 10px;
+				border: 1px solid #ddd;
+				border-radius: 20px;
+				outline: none;
+				font-size: 14px;
+			}
+
+			#messageInput:focus {
+				border-color: #4caf50;
+			}
+
+			#sendButton {
+				padding: 10px 20px;
+				background-color: #4caf50;
+				color: white;
+				border: none;
+				border-radius: 20px;
+				cursor: pointer;
+				font-size: 14px;
+				transition: background-color 0.3s;
+			}
+
+			#sendButton:hover {
+				background-color: #45a049;
+			}
+
+			#sendButton:disabled {
+				background-color: #ccc;
+				cursor: not-allowed;
+			}
+
+			.user-info {
+				padding: 10px 15px;
+				background-color: #f8f9fa;
+				border-bottom: 1px solid #ddd;
+				display: flex;
+				gap: 10px;
+				align-items: center;
+			}
+
+			#usernameInput {
+				padding: 8px;
+				border: 1px solid #ddd;
+				border-radius: 5px;
+				outline: none;
+				font-size: 14px;
+			}
+
+			#setUsernameButton {
+				padding: 8px 15px;
+				background-color: #007bff;
+				color: white;
+				border: none;
+				border-radius: 5px;
+				cursor: pointer;
+				font-size: 14px;
+			}
+
+			#setUsernameButton:hover {
+				background-color: #0056b3;
+			}
+		</style>
+	</head>
+	<body>
+		<div class="chat-container">
+			<div class="chat-header">💬 Простой Чат Сервер</div>
+
+			<div class="user-info">
+				<input
+					type="text"
+					id="usernameInput"
+					placeholder="Введите ваше имя"
+					maxlength="20"
+				/>
+				<button id="setUsernameButton">Установить имя</button>
+			</div>
+
+			<div id="status" class="status disconnected">❌ Не подключен</div>
+
+			<div id="messages"></div>
+
+			<div class="input-container">
+				<input
+					type="text"
+					id="messageInput"
+					placeholder="Введите сообщение..."
+					disabled
+				/>
+				<button id="sendButton" disabled>Отправить</button>
+			</div>
+		</div>
+
+		<script>
+			let ws
+			let username = ''
+			let isConnected = false
+
+			const statusDiv = document.getElementById('status')
+			const messagesDiv = document.getElementById('messages')
+			const messageInput = document.getElementById('messageInput')
+			const sendButton = document.getElementById('sendButton')
+			const usernameInput = document.getElementById('usernameInput')
+			const setUsernameButton = document.getElementById('setUsernameButton')
+
+			function updateStatus(connected, message) {
+				isConnected = connected
+				statusDiv.className = `status ${
+					connected ? 'connected' : 'disconnected'
+				}`
+				statusDiv.textContent = message
+
+				messageInput.disabled = !connected || !username
+				sendButton.disabled = !connected || !username
+			}
+
+			function addMessage(content, isOwn = false) {
+				const messageDiv = document.createElement('div')
+				messageDiv.className = `message ${isOwn ? 'own' : 'other'}`
+
+				const time = new Date().toLocaleTimeString()
+				messageDiv.innerHTML = `
+                <div>${content}</div>
+                <div class="message-time">${time}</div>
+            `
+
+				messagesDiv.appendChild(messageDiv)
+				messagesDiv.scrollTop = messagesDiv.scrollHeight
+			}
+
+			function connect() {
+				ws = new WebSocket('ws://localhost:8080/ws')
+
+				ws.onopen = function () {
+					updateStatus(true, '✅ Подключен к серверу')
+					if (username) {
+						addMessage(`Вы подключились как: ${username}`, true)
+					}
+				}
+
+				ws.onmessage = function (event) {
+					const message = event.data
+					// Проверяем, является ли сообщение нашим собственным
+					const isOwnMessage = message.startsWith(`${username}: `)
+					addMessage(message, isOwnMessage)
+				}
+
+				ws.onclose = function () {
+					updateStatus(false, '❌ Соединение закрыто')
+					addMessage('Соединение с сервером потеряно', false)
+				}
+
+				ws.onerror = function (error) {
+					updateStatus(false, '❌ Ошибка соединения')
+					console.error('WebSocket error:', error)
+				}
+			}
+
+			function sendMessage() {
+				const message = messageInput.value.trim()
+				if (message && ws && ws.readyState === WebSocket.OPEN) {
+					const fullMessage = `${username}: ${message}`
+					ws.send(fullMessage)
+					// Не добавляем сообщение сразу - оно придет от сервера
+					messageInput.value = ''
+				}
+			}
+
+			function setUsername() {
+				const newUsername = usernameInput.value.trim()
+				if (newUsername) {
+					username = newUsername
+					usernameInput.disabled = true
+					setUsernameButton.disabled = true
+					setUsernameButton.textContent = 'Имя установлено'
+
+					if (!isConnected) {
+						connect()
+					} else {
+						messageInput.disabled = false
+						sendButton.disabled = false
+					}
+				}
+			}
+
+			// Обработчики событий
+			setUsernameButton.addEventListener('click', setUsername)
+			usernameInput.addEventListener('keypress', function (e) {
+				if (e.key === 'Enter') {
+					setUsername()
+				}
+			})
+
+			sendButton.addEventListener('click', sendMessage)
+			messageInput.addEventListener('keypress', function (e) {
+				if (e.key === 'Enter') {
+					sendMessage()
+				}
+			})
+
+			// Автоматическое переподключение при потере соединения
+			setInterval(function () {
+				if (!isConnected && username) {
+					connect()
+				}
+			}, 3000)
+		</script>
+	</body>
+</html>
